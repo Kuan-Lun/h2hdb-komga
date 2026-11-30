@@ -2,11 +2,9 @@
 
 `h2hdb-komga` 將 H2HDB 已發佈書庫的作品資料同步到 Komga，讓你在 Komga
 中看到來源標題、簡介、日期與標籤。它是一個執行一次便結束的命令列工具，
-適合在 ingest 更新書庫後執行，也可以加入你的排程。
+適合在 H2HDB 掃描器更新書庫後執行，也可以加入你的排程。
 
-開始前需要已有 [H2HDB](https://github.com/Kuan-Lun/h2hdb)、
-[ingest](https://github.com/Kuan-Lun/h2hdb-ingest) 發佈的 CBZ 書庫，
-以及正在運作的 Komga。要匯入原始漫畫資料夾，請先使用 ingest。
+開始前需要已有 [H2HDB][h2hdb-core] 發佈的 CBZ 書庫，以及正在運作的 Komga。
 
 第一次使用依序完成[準備書庫](#準備書庫)、[安裝](#安裝)與[設定](#設定)，
 之後每次更新書庫只需[執行同步](#執行同步)。
@@ -32,17 +30,19 @@
 執行同步需要 Python 3.14 以上，以及支援 POSIX 檔案鎖的 Linux 或 macOS 環境。
 H2HDB 資料庫與 Komga 讀取的 CBZ 必須屬於同一個已發佈書庫。
 
-1. 先由 H2HDB 與 ingest 完成資料庫初始化和書庫發佈。
-2. 在 Komga 建立專用書庫，讓它只讀取 ingest 的 `current/acquisitions` 目錄，
+1. 使用 Core 0.45.10 時，在掃描主機安裝 `h2hdb[scan]`，
+   依 [H2HDB 的說明][h2hdb-core] 準備書庫及設定檔，執行
+   `python -m h2hdb scan --config scan.json --once` 初始化新庫並發布第一批 CBZ。
+2. 在 Komga 建立專用書庫，讓它只讀取掃描器的 `current/acquisitions` 目錄，
    並將這些作品設定為 **One-Shot**。每本 CBZ 必須各自是一個單冊系列。
 3. 關閉此 Komga 書庫的 **Scan on startup** 與 **Scan interval**。
    後續由本工具觸發掃描，不要另外從 Komga 介面或其他排程觸發掃描。
 4. 準備可掃描書庫及修改作品資料的 Komga 帳號、目標書庫 ID，以及同步程式
    可讀取的 H2HDB 資料庫設定。
-5. 依 ingest 安裝說明準備同一書庫的 `.h2hdb-coordination` 目錄，
-   讓同步程式可讀取；ingest 完成初始化後，目錄內必須已有 `publication.lock`。
+5. 讓同步程式可讀取同一書庫的 `.h2hdb-coordination` 目錄。
+   掃描器初始化後，目錄內必須已有 `publication.lock`。
 
-檔名必須是 ingest 產生的 `h2h-<gid>.cbz`，例如 `h2h-12345.cbz`；
+檔名必須是掃描器產生的 `h2h-<gid>.cbz`，例如 `h2h-12345.cbz`；
 Komga 顯示名稱可以省略 `.cbz`。不要手動改成純數字、帶標題或雜湊的檔名。
 目標 Komga 書庫必須完整對應已發佈的 H2HDB 書庫，不能混入其他作品。
 
@@ -53,7 +53,7 @@ Komga 顯示名稱可以省略 `.cbz`。不要手動改成純數字、帶標題�
 
 ### 容器掛載範例
 
-假設 ingest 的書庫位於主機 `/volume1/h2hdb/comics`，Komga 可使用：
+假設掃描器的書庫位於主機 `/volume1/h2hdb/comics`，Komga 可使用：
 
 ```yaml
 volumes:
@@ -72,7 +72,7 @@ volumes:
 ```
 
 這些只是掛載片段；同步容器還需要安裝本套件、取得設定檔並能連到 Komga 和資料庫。
-使用 SQLite 時也需提供資料庫路徑。不要把 ingest 私有的 `.h2hdb-state` 掛入
+使用 SQLite 時也需提供資料庫路徑。不要把掃描器私有的 `.h2hdb-state` 掛入
 Komga 或同步容器。Coordination 路徑必須是絕對路徑，不能包含符號連結。
 
 ## 安裝
@@ -176,7 +176,7 @@ MariaDB 範例：
 
 使用預設設定時，命令會依序：
 
-1. 確認資料庫可讀，並鎖住這次同步使用的書庫，避免 ingest 同時切換檔案。
+1. 確認資料庫可讀，並鎖住這次同步使用的書庫，避免掃描器同時切換檔案。
 2. 要求 Komga 掃描及分析目標書庫。
 3. 等待 Komga 的作品與 H2HDB 已發佈內容完整對應。
 4. 更新作品資料，重新讀取確認結果，再等待內容保持穩定後結束。
@@ -204,15 +204,15 @@ snapshot 並回報失敗；multiprocessing 在關閉時仍可能等待 worker，
 其 `h2hdb-komga-snapshot-*` 暫存目錄。直接強制終止 supervisor（SIGKILL）也
 無法保證清理，排程應先傳送 SIGTERM 並等待結束。
 若加入排程，請使用 Python 與設定檔的絕對路徑，並在排程環境提供所需變數。
-同步期間會阻止 ingest 切換書庫，安排時間時請考慮整次同步所需時間。
+同步期間會阻止掃描器切換書庫，安排時間時請考慮整次同步所需時間。
 
 ## 疑難排解
 
 | 現象 | 處理方式 |
 | --- | --- |
 | 帳號驗證或權限錯誤 | 檢查 Komga 網址、環境變數、帳號密碼及掃描／修改權限 |
-| 找不到 `publication.lock` | 確認 ingest 已準備書庫、coordination 掛載正確且可讀，不要自行建立鎖定檔案 |
-| 書庫鎖定中，或存在 `ACTIVATING` | 等待 ingest 完成發佈後重試；持續發生時由 ingest 處理復原，不要刪除鎖定檔或標記 |
+| 找不到 `publication.lock` | 確認掃描器已準備書庫、coordination 掛載正確且可讀，不要自行建立鎖定檔案 |
+| 書庫鎖定中，或存在 `ACTIVATING` | 等待掃描器完成發佈後重試；持續發生時由掃描器處理復原，不要刪除鎖定檔或標記 |
 | Komga 有作品但無法同步 | 檢查 `library_id`、One-Shot 設定，以及檔名是否為 `h2h-<gid>.cbz` |
 | 持續等待或超過期限 | 檢查 Komga 掃描進度及記錄；排除缺少、額外、重複或非 One-Shot 作品後重試 |
 | 掃描或分析請求逾時 | 確認 Komga 服務恢復後重新執行；逾時不能視為同步成功 |
